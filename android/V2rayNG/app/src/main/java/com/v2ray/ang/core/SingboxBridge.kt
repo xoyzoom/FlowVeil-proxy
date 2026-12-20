@@ -7,6 +7,8 @@ import com.v2ray.ang.R
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.nullIfBlank
+import com.v2ray.ang.handler.MmkvManager
+import com.v2ray.ang.net.Hy2Ports
 import com.v2ray.ang.util.LogUtil
 import com.v2ray.ang.util.Utils
 import org.json.JSONArray
@@ -18,9 +20,9 @@ import java.net.Socket
 import java.util.UUID
 
 /**
- * Runs protocols that Xray cannot speak (today: TUIC v5) in the bundled sing-box, one small
+ * Runs TUIC v5 and compatible standalone Hysteria 2 profiles in the bundled sing-box, one small
  * process per server. sing-box opens a local SOCKS5 inbound (127.0.0.1, random port, random
- * login) and connects onward through the TUIC outbound; the Xray config then simply treats it
+ * login) and connects onward through the selected outbound; the Xray config then simply treats it
  * as a SOCKS proxy, so routing, statistics, the tunnel and failover keep working unchanged.
  *
  * The binary ships as `libsingbox.so` and is started from the native library directory (the
@@ -51,6 +53,17 @@ object SingboxBridge {
     /** True when this build carries sing-box for the device. */
     fun isAvailable(): Boolean = binary().exists()
 
+    // Never drop certificate constraints or Xray-only options when switching engines.
+    fun useForHy2(p: ProfileItem): Boolean =
+        p.configType == EConfigType.HYSTERIA2 &&
+            MmkvManager.decodeSettingsBool(AppConfig.PREF_SING_HY2, true) && isAvailable() &&
+            !MmkvManager.decodeSettingsBool(AppConfig.PREF_NOISE_ENABLED, false) &&
+            p.security in listOf(null, "", AppConfig.TLS) &&
+            listOf(p.pinnedCA256, p.pinSHA256, p.verifyPeerCertByName, p.echConfigList, p.finalMask,
+                p.bandwidthUp, p.bandwidthDown, p.portHoppingInterval).all { it.isNullOrBlank() } &&
+            !p.server.isNullOrBlank() && (p.serverPort?.toIntOrNull() ?: 0) in 1..65535 &&
+            Hy2Ports.ranges(p.portHopping) != null
+
     /**
      * Runs [block] and stops every bridge that was started for it (server tests): a test must
      * not leave processes behind, and it never shares a bridge with the live connection.
@@ -80,7 +93,7 @@ object SingboxBridge {
      * should use instead of it. Throws with a readable message when it cannot run.
      */
     fun ensure(profile: ProfileItem): ProfileItem {
-        require(profile.configType == EConfigType.TUIC) { "SingboxBridge only serves TUIC" }
+        require(profile.configType == EConfigType.TUIC || profile.configType == EConfigType.HYSTERIA2)
         val bin = binary()
         if (!bin.exists()) {
             throw IllegalStateException(context().getString(R.string.tuic_engine_missing))
@@ -135,8 +148,9 @@ object SingboxBridge {
     }
 
     private fun identity(p: ProfileItem) = listOf(
-        p.server, p.serverPort, p.username, p.password, p.sni, p.alpn, p.insecure, p.congestionControl, p.udpRelayMode,
-    ).joinToString("|")
+        p.configType, p.server, p.serverPort, p.username, p.password, p.sni, p.alpn, p.insecure,
+        p.congestionControl, p.udpRelayMode, p.obfsPassword, p.portHopping,
+    ).joinToString("") { "${it.toString().length}:$it" }
 
     private fun start(bin: File, profile: ProfileItem): Bridge {
         val context = context()
@@ -146,7 +160,6 @@ object SingboxBridge {
         val dir = File(context.filesDir, RUN_DIR).apply { mkdirs() }
         // The owner pid in the name lets a later run recognise leftovers of a killed process.
         val configFile = File(dir, "sb-${android.os.Process.myPid()}-$port.json")
-        val output = StringBuilder()
         var process: Process? = null
         try {
             configFile.writeText(buildConfig(profile, port, user, pass))
@@ -157,10 +170,7 @@ object SingboxBridge {
             process = started
             Thread {
                 runCatching {
-                    started.inputStream.bufferedReader().forEachLine { line ->
-                        synchronized(output) { if (output.length < 4000) output.appendLine(line) }
-                        LogUtil.d(AppConfig.TAG, "sing-box: $line")
-                    }
+                    started.inputStream.use { it.copyTo(DiscardOutput) }
                 }
             }.apply { isDaemon = true; name = "singbox-log-$port" }.start()
 
@@ -168,7 +178,7 @@ object SingboxBridge {
             while (System.currentTimeMillis() < deadline) {
                 if (!alive(started)) break
                 if (portOpen(port)) {
-                    LogUtil.i(AppConfig.TAG, "SingboxBridge: TUIC bridge for ${profile.remarks} is up on 127.0.0.1:$port")
+                    LogUtil.i(AppConfig.TAG, "SingboxBridge: ${profile.configType} ready")
                     val socks = ProfileItem.create(EConfigType.SOCKS).apply {
                         remarks = profile.remarks
                         server = AppConfig.LOOPBACK
@@ -180,8 +190,6 @@ object SingboxBridge {
                 }
                 Thread.sleep(40)
             }
-            val log = synchronized(output) { output.toString().trim() }
-            LogUtil.e(AppConfig.TAG, "SingboxBridge: sing-box did not start for ${profile.remarks}: $log")
             throw IllegalStateException(context.getString(R.string.tuic_engine_failed))
         } catch (e: Exception) {
             process?.let { runCatching { it.destroy() } }
@@ -192,6 +200,45 @@ object SingboxBridge {
         }
     }
 
+    private object DiscardOutput : java.io.OutputStream() {
+        override fun write(b: Int) = Unit
+        override fun write(b: ByteArray, off: Int, len: Int) = Unit
+    }
+
+    /** One isolated, authenticated loopback controller for a batch. No inbound or shared state with the live connection. */
+    internal fun startBatch(outbounds: JSONArray): SingBatch {
+        cleanStrays()
+        val port = Utils.findRandomFreePort()
+        val secret = UUID.randomUUID().toString()
+        val dir = File(context().filesDir, RUN_DIR).apply { mkdirs() }
+        val file = File(dir, "sb-${android.os.Process.myPid()}-$port.json")
+        val config = JSONObject()
+            .put("log", JSONObject().put("disabled", true))
+            .put("dns", JSONObject().put("servers", JSONArray().put(JSONObject().put("type", "local").put("tag", "system"))))
+            .put("route", JSONObject().put("default_domain_resolver", "system"))
+            .put("outbounds", outbounds)
+            .put("experimental", JSONObject().put("clash_api", JSONObject()
+                .put("external_controller", "127.0.0.1:$port").put("secret", secret)))
+        var child: Process? = null
+        try {
+            file.writeText(config.toString())
+            val process = ProcessBuilder(binary().absolutePath, "run", "-c", file.absolutePath)
+                .directory(dir).redirectErrorStream(true).start()
+            child = process
+            val end = android.os.SystemClock.elapsedRealtime() + START_TIMEOUT_MS
+            while (alive(process) && android.os.SystemClock.elapsedRealtime() < end) {
+                if (portOpen(port)) return SingBatch(process, port, secret)
+                Thread.sleep(20)
+            }
+            error("Batch controller unavailable")
+        } catch (e: Exception) {
+            child?.destroy()
+            throw e
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun portOpen(port: Int): Boolean = try {
         Socket().use { it.connect(InetSocketAddress(AppConfig.LOOPBACK, port), 150) }
         true
@@ -199,36 +246,38 @@ object SingboxBridge {
         false
     }
 
-    /**
-     * sing-box config for one TUIC server. The server name is resolved here (the app's own
-     * traffic is direct), so sing-box needs no DNS of its own; the TLS name stays the original.
-     */
-    private fun buildConfig(p: ProfileItem, port: Int, user: String, pass: String): String {
+    internal fun outbound(p: ProfileItem, tag: String): JSONObject {
         val host = p.server.orEmpty().trim().removePrefix("[").removeSuffix("]")
-        val address = if (Utils.isPureIpAddress(host)) {
-            host
+        val hy2 = p.configType == EConfigType.HYSTERIA2
+        val alpn = if (hy2) listOf("h3") else (p.alpn.nullIfBlank() ?: "h3").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val tls = JSONObject().put("enabled", true).put("insecure", p.insecure == true)
+            .put("server_name", p.sni.nullIfBlank() ?: host).put("alpn", JSONArray(alpn))
+        val out = JSONObject().put("tag", tag).put("server", host)
+            .put("password", p.password.orEmpty()).put("tls", tls)
+        val ports = if (hy2) requireNotNull(Hy2Ports.ranges(p.portHopping)) else emptyList()
+        if (ports.isEmpty()) out.put("server_port", p.serverPort.orEmpty().toIntOrNull() ?: 443)
+        else out.put("server_ports", JSONArray(ports))
+        if (hy2) {
+            out.put("type", "hysteria2")
+            p.obfsPassword.nullIfBlank()?.let {
+                out.put("obfs", JSONObject().put("type", "salamander").put("password", it))
+            }
         } else {
-            InetAddress.getAllByName(host).sortedBy { it is java.net.Inet6Address }.first().hostAddress ?: host
+            out.put("type", "tuic").put("uuid", p.username.orEmpty())
+                .put("congestion_control", p.congestionControl.nullIfBlank() ?: "bbr")
+                .put("udp_relay_mode", p.udpRelayMode.nullIfBlank() ?: "native")
+                .put("zero_rtt_handshake", false).put("heartbeat", "10s")
         }
-        val sni = p.sni.nullIfBlank() ?: host.takeIf { !Utils.isPureIpAddress(it) }
-        val alpn = (p.alpn.nullIfBlank() ?: "h3").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        return out
+    }
 
-        val tls = JSONObject().put("enabled", true).put("insecure", p.insecure == true).put("alpn", JSONArray(alpn))
-        sni?.let { tls.put("server_name", it) }
-
-        val outbound = JSONObject()
-            .put("type", "tuic")
-            .put("tag", "proxy")
-            .put("server", address)
-            .put("server_port", p.serverPort.orEmpty().toIntOrNull() ?: 443)
-            .put("uuid", p.username.orEmpty())
-            .put("password", p.password.orEmpty())
-            .put("congestion_control", p.congestionControl.nullIfBlank() ?: "bbr")
-            .put("udp_relay_mode", p.udpRelayMode.nullIfBlank() ?: "native")
-            .put("zero_rtt_handshake", false)
-            .put("heartbeat", "10s")
-            .put("tls", tls)
-
+    private fun buildConfig(p: ProfileItem, port: Int, user: String, pass: String): String {
+        val outbound = outbound(p, "proxy")
+        val host = outbound.getString("server")
+        if (!Utils.isPureIpAddress(host)) {
+            val address = InetAddress.getAllByName(host).sortedBy { it is java.net.Inet6Address }.first()
+            outbound.put("server", address.hostAddress ?: host)
+        }
         val inbound = JSONObject()
             .put("type", "socks")
             .put("tag", "in")

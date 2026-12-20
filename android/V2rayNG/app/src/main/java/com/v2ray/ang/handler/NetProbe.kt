@@ -54,6 +54,17 @@ object NetProbe {
     )
     val IPV6_SERVICES = listOf("https://api6.ipify.org")
 
+    /**
+     * IP lookup THROUGH the server: foreign services only. A Russian one (yandex.net) is in the
+     * "Russian sites directly" routing rule, so through the tunnel it answered with the phone's real
+     * address and every working server was taken for "the tunnel does not carry traffic".
+     */
+    val EXIT_IP_SERVICES = listOf(
+        "https://api.ipify.org",
+        "https://ifconfig.me/ip",
+        "https://icanhazip.com",
+    )
+
     /** Domestic sites: if these answer on the mobile network directly, the network itself is alive. */
     val DOMESTIC_SITES = listOf("https://ya.ru", "https://vk.com", "https://mail.ru")
 

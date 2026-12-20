@@ -24,11 +24,7 @@ object ImportSource {
         if (lower.startsWith("happ://crypt")) return Result.HappEncrypted
         if (lower.startsWith("happ://add/")) {
             val inner = t.substring("happ://add/".length).trim()
-            val decoded = if (inner.contains("%3A", true) || inner.contains("%2F", true)) {
-                runCatching { URLDecoder.decode(inner.replace("+", "%2B"), "UTF-8") }.getOrDefault(inner)
-            } else {
-                inner
-            }
+            val decoded = decodeLink(inner)
             return if (decoded.isBlank()) Result.Empty else Result.Text(decoded)
         }
         if (lower.startsWith("flowveil://") || lower.startsWith("v2rayng://install-sub")) {
@@ -45,6 +41,10 @@ object ImportSource {
     )
     private val QUERY_KEYS = listOf("url", "link", "config", "sub", "subscription", "uri", "profile")
     private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://")
+
+    // Encoded slashes, plus signs and ampersands inside an already plain URL are part of the provider token.
+    private fun decodeLink(value: String) =
+        if (value.startsWith("https://", true) || value.startsWith("http://", true)) value else decode(value)
 
     private fun decode(v: String): String =
         if (v.contains('%')) runCatching { URLDecoder.decode(v.replace("+", "%2B"), "UTF-8") }.getOrDefault(v) else v
@@ -65,18 +65,20 @@ object ImportSource {
             val link = bytes?.toString(Charsets.UTF_8)?.trim()
             if (link != null && (link.startsWith("http://", true) || link.startsWith("https://", true)) && link.none { it.isISOControl() }) return link
         }
+        // Path form takes precedence over query keys belonging to the subscription itself.
+        if ('/' in rest.substringBefore('?')) {
+            val path = decodeLink(rest.substringAfter('/')).trim()
+            if (path.startsWith("http://", true) || path.startsWith("https://", true)) return path
+        }
         // query value: ?url=<link>[&name=…]
         val query = rest.substringAfter('?', "").substringBefore('#')
         for (pair in query.split('&')) {
             val key = pair.substringBefore('=').lowercase()
             if (key in QUERY_KEYS) {
-                val v = decode(pair.substringAfter('=', "")).trim()
+                val v = decodeLink(pair.substringAfter('=', "")).trim()
                 if (v.startsWith("http://", true) || v.startsWith("https://", true)) return v
             }
         }
-        // path form: <host>/<link> (the link may be percent-encoded)
-        val candidate = decode(rest.substringAfter('/', "")).trim()
-        if (candidate.startsWith("http://", true) || candidate.startsWith("https://", true)) return candidate
         return null
     }
 

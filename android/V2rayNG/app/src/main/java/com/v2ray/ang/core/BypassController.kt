@@ -405,7 +405,7 @@ object BypassController {
         }
         if (CoreServiceManager.isRunning()) {
             val route = CoreServiceManager.currentServerGuid()?.let { LocalProxy.resolve(it) }
-            val exit = route?.let { r -> NetProbe.tunnel(r).use { it.fetchIp(NetProbe.IP_SERVICES) } }
+            val exit = route?.let { r -> NetProbe.tunnel(r).use { it.fetchIp(NetProbe.EXIT_IP_SERVICES) } }
             if (exit != null || clearOnFail) NetInfoCache.writeExitIp(exit)
             val real = NetInfoCache.readRealIp()
             if (exit != null && real != null && exit == real) {
@@ -505,7 +505,7 @@ object BypassController {
 
         val (content, exit, real) = coroutineScope {
             val c = async { contentStep(tunnel) }
-            val e = async { tunnel.fetchIp(NetProbe.IP_SERVICES) }
+            val e = async { tunnel.fetchIp(NetProbe.EXIT_IP_SERVICES) }
             val r = async { NetInfoCache.readRealIp() ?: fetchRealIp() }
             Triple(c.await(), e.await(), r.await())
         }

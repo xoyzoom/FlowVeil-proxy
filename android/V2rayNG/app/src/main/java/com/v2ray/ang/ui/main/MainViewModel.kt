@@ -143,12 +143,9 @@ class MainViewModel(
             }
 
             is MainServiceEvent.StateStartFailure -> {
-                if (!event.message.isNullOrBlank()) {
-                    toastError(event.message)
-                } else {
-                    toastError(R.string.toast_services_failure)
-                }
+                val text = event.message?.takeUnless { it.isBlank() } ?: getString(R.string.toast_services_failure)
                 updateRunningState(false)
+                _uiState.update { it.copy(startError = text) }
             }
 
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
@@ -328,8 +325,17 @@ class MainViewModel(
             MainAction.RefreshGroups -> setupGroupTab(forceRefresh = true)
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
-            MainAction.CheckServers -> checkServers()
+            MainAction.CheckServers -> testAllRealPing()
+            is MainAction.CheckGroup -> testAllRealPing(onlyTcp = action.onlyTcp, groupId = action.groupId)
             MainAction.ConnectBest -> connectBest()
+            MainAction.DismissStartError -> _uiState.update { it.copy(startError = null) }
+            is MainAction.TogglePick -> _uiState.update { it.copy(picked = PickSet.toggle(it.picked, action.guid)) }
+            MainAction.ClearPicks -> _uiState.update { it.copy(picked = emptySet()) }
+            MainAction.CheckPicked -> {
+                val picked = uiState.value.picked.toList()
+                _uiState.update { it.copy(picked = emptySet()) }
+                if (picked.isNotEmpty()) testAllRealPing(only = picked)
+            }
             MainAction.SpeedTest -> runSpeedTest()
             is MainAction.ToggleFavorite -> {
                 FavoriteServers.toggle(action.guid)
@@ -348,7 +354,9 @@ class MainViewModel(
             MainAction.ExportAll -> exportAllAsync()
             MainAction.SyncNewSubscriptions -> launchLoading { withContext(ioDispatcher) { syncNewSubscriptions() } }
             is MainAction.RemoveSubscription -> removeSubscriptionAsync(action.subId)
-            is MainAction.SelectGroup -> subscriptionIdChanged(action.groupId)
+            is MainAction.SelectGroup -> {
+                subscriptionIdChanged(action.groupId)
+            }
             is MainAction.SelectServer -> updateSelectedGuid(action.guid)
             is MainAction.RemoveServer -> removeServerAndRefresh(action.guid)
             is MainAction.Search -> filterConfig(action.query)
@@ -865,7 +873,8 @@ class MainViewModel(
         mutableServerGroupState(id)
         if (uiState.value.selectedGroupId != id) {
             dataSource.setSelectedSubscriptionId(id)
-            _uiState.update { it.copy(selectedGroupId = id) }
+            if (connectBestAfterTest) cancelAllPing()
+            _uiState.update { it.copy(selectedGroupId = id, picked = emptySet()) }
         }
         selectedGroupLoadJob?.cancel()
         selectedGroupLoadJob = viewModelScope.launch(ioDispatcher) {
@@ -958,7 +967,6 @@ class MainViewModel(
 
     // ---------- Testing ----------
     fun cancelAllPing() {
-        pingAfterAvailability = false
         connectBestAfterTest = false
         _uiState.update { if (it.availabilityOnly) it.copy(availabilityOnly = false) else it }
         bulkTestJob?.cancel()
@@ -974,13 +982,14 @@ class MainViewModel(
         _uiState.update {
             it.copy(
                 isTesting = testRequests.isTesting,
+                testingGroup = testRequests.bulk?.groupId,
+                testingGuids = if (testRequests.bulk == null) emptySet() else it.testingGuids,
                 status = if (testRequests.isTesting) MainStatus.Testing
                 else if (it.isRunning) MainStatus.Connected else MainStatus.Disconnected
             )
         }
     }
 
-    private var pingAfterAvailability = false
     private var connectBestAfterTest = false
 
     private var bestQueue: List<String> = emptyList()
@@ -1029,9 +1038,9 @@ class MainViewModel(
             key = AppConfig.MSG_MEASURE_CONFIG_START,
             subscriptionId = groupId,
             serverGuids = guids,
-            onlyTcp = false
+            requireReal = true
         )
-        _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
+        _uiState.update { it.copy(isTesting = true, testingGroup = groupId, testingGuids = guids.toSet(), status = MainStatus.Testing) }
         bulkTestJob = viewModelScope.launch {
             withContext(ioDispatcher) { dataSource.clearAllTestDelayResults(guids) }
             dataSource.sendMsg2TestService(message, request.id)
@@ -1045,65 +1054,51 @@ class MainViewModel(
             .minByOrNull { it.second }
             ?.first
 
-    private fun checkServers() {
-        // One real connection test through each server (TCP ping cannot check JSON/Hysteria
-        // servers and reported them all as dead). While it runs rows show only a check or a cross.
-        toast(R.string.check_servers_step1)
-        testAllRealPing(keepAvailability = true)
-        _uiState.update { it.copy(availability = emptyMap(), availabilityOnly = true) }
-        pingAfterAvailability = true
-    }
-
-    fun testAllRealPing(onlyTcp: Boolean = false, keepAvailability: Boolean = false) {
+    fun testAllRealPing(
+        onlyTcp: Boolean = false,
+        groupId: String = uiState.value.selectedGroupId,
+        only: List<String>? = null,
+    ) {
+        val filtered = groupId == uiState.value.selectedGroupId && keywordFilter.isNotBlank()
+        val selection = only ?: if (filtered) currentServers().map { it.guid } else null
+        if (selection != null && selection.isEmpty()) return
         cancelAllPing()
-        if (!keepAvailability) {
-            _uiState.update { it.copy(availability = emptyMap(), availabilityOnly = false) }
-        }
-        val groupId = uiState.value.selectedGroupId
-        val servers = currentServers()
-        if (servers.isEmpty()) {
-            return
-        }
-        val serverGuids = servers.map { it.guid }
-        mutableServerGroupState(groupId).update { current ->
-            current.copy(
-                servers = current.servers.map { server ->
-                    if (server.testDelayMillis == 0L) server
-                    else server.copy(testDelayMillis = 0L)
-                },
-                rows = current.rows.map { row ->
-                    if (row.testDelayMillis == 0L) row
-                    else row.copy(testDelayMillis = 0L)
-                }
-            )
-        }
         val request = testRequests.beginBulk(groupId)
-        val message = TestServiceMessage(
-            key = AppConfig.MSG_MEASURE_CONFIG_START,
-            subscriptionId = groupId,
-            serverGuids = if (keywordFilter.isNotEmpty()) serverGuids else emptyList(),
-            onlyTcp = onlyTcp
-        )
-        _uiState.update {
-            it.copy(
-                isTesting = true,
-                status = MainStatus.Testing
-            )
-        }
+        _uiState.update { it.copy(isTesting = true, testingGroup = groupId, status = MainStatus.Testing) }
         bulkTestJob = viewModelScope.launch {
+            val targets = withContext(ioDispatcher) {
+                com.v2ray.ang.net.PingChoice.targets(dataSource.getServerGuidList(groupId), selection)
+            }
+            if (testRequests.bulk?.id != request.id) return@launch
+            if (targets.isEmpty()) {
+                testRequests.cancelBulk()
+                resetTestStatus()
+                return@launch
+            }
+            val ids = targets.toHashSet()
+            _uiState.update { it.copy(testingGuids = ids) }
+            val reset = targets.associateWith { 0L }
+            mutableServerGroupState(groupId).update { current ->
+                current.copy(
+                    servers = applyTestDelayResults(current.servers, reset),
+                    rows = applyTestDelayResultsToRows(current.rows, reset)
+                )
+            }
             withContext(ioDispatcher) {
-                dataSource.clearAllTestDelayResults(serverGuids)
-                val resetGuids = serverGuids.toHashSet()
+                dataSource.clearAllTestDelayResults(targets)
                 cacheMutex.withLock {
-                    groupDataCache[groupId]?.let { cached ->
-                        groupDataCache[groupId] = cached.map { server ->
-                            if (server.guid !in resetGuids || server.testDelayMillis == 0L) server
-                            else server.copy(testDelayMillis = 0L)
-                        }
-                    }
+                    groupDataCache[groupId]?.let { groupDataCache[groupId] = applyTestDelayResults(it, reset) }
                 }
             }
-            dataSource.sendMsg2TestService(message, request.id)
+            dataSource.sendMsg2TestService(
+                TestServiceMessage(
+                    key = AppConfig.MSG_MEASURE_CONFIG_START,
+                    subscriptionId = groupId,
+                    serverGuids = targets,
+                    onlyTcp = onlyTcp,
+                    fullGroup = selection == null,
+                ), request.id
+            )
         }
     }
 
@@ -1121,7 +1116,8 @@ class MainViewModel(
     }
 
     private fun onTestsFinished(requestId: String) {
-        if (testRequests.completeBulk(requestId) == null) return
+        val request = testRequests.completeBulk(requestId) ?: return
+        val tested = uiState.value.testingGuids
         resetTestStatus()
         if (connectBestAfterTest) {
             val found = pickBestServer()
@@ -1141,26 +1137,14 @@ class MainViewModel(
                 _uiState.update { it.copy(connectBestGuid = best) }
             }
         }
-        if (pingAfterAvailability) {
-            // Real test finished: every server already shows works / not working, now reveal the ping.
-            pingAfterAvailability = false
-            _uiState.update { it.copy(availabilityOnly = false) }
-            toast(R.string.check_servers_step2)
-        }
-        // Jitter and loss of the fastest gaming servers (a dozen at most): a low ping alone says little for games and calls.
-        val gaming = currentServers()
-            .filter { com.v2ray.ang.net.HomeCard.isGaming(it.profile.remarks) }
-            .mapNotNull { s -> dataSource.decodeAffiliationInfo(s.guid)?.testDelayMillis?.takeIf { it > 0 }?.let { s.guid to it } }
-            .sortedBy { it.second }.take(12).map { it.first }
-        if (gaming.isNotEmpty()) viewModelScope.launch { com.v2ray.ang.handler.LinkQualityStore.measure(gaming) }
-        val connectedGuid = if (_uiState.value.isRunning) dataSource.getSelectServer() else null
+        // A swipe during a check must not start extra probes in the newly opened subscription.
         viewModelScope.launch(ioDispatcher) {
-            // The connected server works by definition when traffic flows: do not show it as dead because the test core failed.
-            if (connectedGuid != null && (dataSource.decodeAffiliationInfo(connectedGuid)?.testDelayMillis ?: 0L) <= 0L) {
-                runCatching { com.v2ray.ang.service.SpeedtestConfig.verifyRunning(connectedGuid) }
-            }
-            cacheMutex.withLock { groupDataCache.clear() }
-            reloadAllGroups(_uiState.value.groups.map { it.id })
+            val servers = loadGroup(request.groupId, forceRefresh = true)
+            updateGroupUi(request.groupId, servers)
+            val gaming = servers.filter { it.guid in tested && it.testDelayMillis > 0 &&
+                com.v2ray.ang.net.HomeCard.isGaming(it.profile.remarks) }
+                .sortedBy { it.testDelayMillis }.take(12).map { it.guid }
+            if (gaming.isNotEmpty()) com.v2ray.ang.handler.LinkQualityStore.measure(gaming)
         }
     }
 

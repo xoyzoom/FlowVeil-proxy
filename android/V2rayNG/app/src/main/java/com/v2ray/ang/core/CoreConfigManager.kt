@@ -291,7 +291,9 @@ object CoreConfigManager {
             LogUtil.w(AppConfig.TAG, "NORMAL resolved outbound '${resolvedOutbound.tag}' has empty resolvedProfiles, skipping")
             return
         }
-        val outbound = convertProfile2Outbound(profile) ?: run {
+        // Only a standalone primary outbound may use the local bridge. A chain must keep its dialer.
+        val primary = if (prepend && SingboxBridge.useForHy2(profile)) SingboxBridge.ensure(profile) else profile
+        val outbound = convertProfile2Outbound(primary) ?: run {
             LogUtil.w(AppConfig.TAG, "Could not convert NORMAL resolved outbound '${resolvedOutbound.tag}' profile to outbound, skipping")
             return
         }

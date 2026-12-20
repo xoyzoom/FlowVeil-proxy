@@ -111,11 +111,9 @@ class CoreTestService : Service() {
     private fun handleMeasureStart(message: TestServiceMessage, startId: Int, requestId: String) {
         LogUtil.i(AppConfig.TAG, "CoreTestService starting worker   subscription ${message.subscriptionId}")
 
-        val guidsList = when {
-            message.serverGuids.isNotEmpty() -> message.serverGuids
-            message.subscriptionId.isNotEmpty() -> MmkvManager.decodeServerList(message.subscriptionId)
-            else -> MmkvManager.decodeAllServerList()
-        }
+        val stored = if (message.subscriptionId.isEmpty()) MmkvManager.decodeAllServerList()
+            else MmkvManager.decodeServerList(message.subscriptionId)
+        val guidsList = com.v2ray.ang.net.PingChoice.targets(stored, message.serverGuids)
 
         if (guidsList.isNotEmpty()) {
             lateinit var worker: RealPingWorkerService
@@ -123,6 +121,7 @@ class CoreTestService : Service() {
                 context = this,
                 guids = guidsList,
                 onlyTcp = message.onlyTcp,
+                requireReal = message.requireReal,
                 onEvent = { event ->
                     if (activeWorkers.containsKey(worker)) {
                         handleWorkerEvent(event, message, requestId) { activeWorkers.remove(worker) }
@@ -161,8 +160,10 @@ class CoreTestService : Service() {
             }
 
             is RealPingEvent.Finish -> {
-                if (message.subscriptionId.isNotEmpty()) {
-                    if (MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)) {
+                if (message.fullGroup && message.subscriptionId.isNotEmpty() &&
+                    MmkvManager.decodeServerList(message.subscriptionId).toSet() == message.serverGuids.toSet()) {
+                    if (!message.onlyTcp && com.v2ray.ang.handler.PingPrefs.method() == com.v2ray.ang.net.PingChoice.Method.PROXY &&
+                        MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)) {
                         AngConfigManager.removeInvalidServer(message.subscriptionId)
                     }
 

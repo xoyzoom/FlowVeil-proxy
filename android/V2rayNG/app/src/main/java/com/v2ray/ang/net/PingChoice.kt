@@ -22,12 +22,6 @@ object PingChoice {
     /** The server can be reached by a TCP-based check (false: UDP-based or a group/chain that has no single address). */
     fun tcpApplicable(udpBased: Boolean, hasAddress: Boolean): Boolean = !udpBased && hasAddress
 
-    /**
-     * A quick check that fails for every server of a list (three or more) says the way itself does not work on this network
-     * (a blocked port, no system DNS), not that all servers are dead: the list is checked again through the servers.
-     */
-    fun allFailed(results: Collection<Long>): Boolean = results.size >= 3 && results.all { it <= 0L }
-
     /** Two measurements, the faster working one counts (-1 when neither worked). */
     fun bestOfTwo(a: Long, b: Long): Long = listOf(a, b).filter { it > 0 }.minOrNull() ?: -1L
 
@@ -39,11 +33,17 @@ object PingChoice {
         UrlPreset("Google 2", PingUrls.WHITELIST),
     )
 
+    /** A queued test can only narrow its original selection, never expand to another subscription. */
+    fun targets(stored: List<String>, selected: Collection<String>?): List<String> {
+        val allowed = selected?.toHashSet() ?: return stored.distinct()
+        return stored.filter { it in allowed }.distinct()
+    }
+
     /** Seconds offered for "count as not working after". */
     val TIMEOUTS = listOf(3, 5, 10, 15)
-    const val DEFAULT_TIMEOUT = 10
+    const val DEFAULT_TIMEOUT = 3
 
-    fun method(id: String?): Method = Method.entries.firstOrNull { it.id == id } ?: Method.PROXY
+    fun method(id: String?): Method = Method.entries.firstOrNull { it.id == id } ?: Method.TCP
 
     fun timeoutSeconds(stored: String?): Int = stored?.toIntOrNull()?.takeIf { it in 1..60 } ?: DEFAULT_TIMEOUT
 

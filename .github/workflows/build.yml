@@ -98,20 +98,12 @@ jobs:
           bash compile-hevtun.sh
           cp -r libs V2rayNG/app/
 
-      - name: Download libv2ray.aar
-        run: |
-          mkdir -p V2rayNG/app/libs
-          curl -fL -o V2rayNG/app/libs/libv2ray.aar \
-            https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.9.9/libv2ray.aar
-
-      - name: Add sing-box engine (TUIC)
-        # Optional: without it the app still builds, TUIC servers just explain that the engine is missing.
-        continue-on-error: true
+      - name: Download Android engines (Xray, sing-box)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import io, json, os, re, tarfile, time, urllib.request
+          import hashlib, io, json, os, re, tarfile, time, urllib.request
 
           def fetch(url, api=False):
               headers = {"User-Agent": "flowveil-ci"}
@@ -125,17 +117,29 @@ jobs:
                           raise
                       time.sleep(8 * (attempt + 1))
 
-          # TUIC runs on sing-box 1.12-1.14 (the versions FlowVeil's config format targets).
-          releases = json.loads(fetch("https://api.github.com/repos/SagerNet/sing-box/releases?per_page=40", api=True))
-          rel = next(r for r in releases if not r["prerelease"] and re.fullmatch(r"v1\.1[2-4]\.\d+", r["tag_name"]))
+          def download(asset):
+              data = fetch(asset["browser_download_url"])
+              if asset.get("digest") != "sha256:" + hashlib.sha256(data).hexdigest():
+                  raise ValueError("Missing or incorrect SHA256 for " + asset["name"])
+              return data
+
+          def stable(repo, pattern):
+              releases = json.loads(fetch("https://api.github.com/repos/" + repo + "/releases?per_page=60", api=True))
+              return next(r for r in releases if not r["prerelease"] and not r["draft"] and re.fullmatch(pattern, r["tag_name"]))
+
+          xray = stable("2dust/AndroidLibXrayLite", r"v26\.\d+\.\d+")
+          print("AndroidLibXrayLite", xray["tag_name"])
+          aar = next(a for a in xray["assets"] if a["name"] == "libv2ray.aar")
+          with open("V2rayNG/app/libs/libv2ray.aar", "wb") as f:
+              f.write(download(aar))
+          rel = stable("SagerNet/sing-box", r"v1\.14\.\d+")
           print("sing-box", rel["tag_name"])
           # armeabi-v7a is for 32-bit phones (for example Samsung A12); only the universal APK carries it, the arm64 APK stays small.
           for abi, suffix in (("arm64-v8a", "android-arm64"), ("armeabi-v7a", "android-arm")):
               asset = next((a for a in rel["assets"] if a["name"].endswith("-" + suffix + ".tar.gz") and "legacy" not in a["name"]), None)
               if asset is None:
-                  print("::warning::no sing-box build for", abi)
-                  continue
-              data = fetch(asset["browser_download_url"])
+                  raise ValueError("Missing sing-box build for " + abi)
+              data = download(asset)
               with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
                   member = next(m for m in tar.getmembers() if m.isfile() and os.path.basename(m.name) == "sing-box")
                   out_dir = os.path.join("V2rayNG", "app", "libs", abi)
@@ -180,11 +184,14 @@ jobs:
           cp app/build/outputs/apk/playstore/release/*arm64-v8a*.apk "$GITHUB_WORKSPACE/out/FlowVeil-android-arm64.apk"
 
       - name: Check bundled native engines
-        continue-on-error: true
         run: |
           for apk in "$GITHUB_WORKSPACE"/out/*.apk; do
             echo "== $(basename "$apk")"
-            unzip -l "$apk" | grep -E "libhevsockstun|libhev-socks5-tunnel|libgojni|libsingbox" || true
+            unzip -Z1 "$apk" > libs.txt
+            grep -Fx "lib/arm64-v8a/libsingbox.so" libs.txt
+            if [[ "$apk" == */FlowVeil-android.apk ]]; then
+              grep -Fx "lib/armeabi-v7a/libsingbox.so" libs.txt
+            fi
           done
 
       - uses: actions/upload-artifact@v7
@@ -234,7 +241,7 @@ jobs:
             try { $releases = Invoke-RestMethod -Headers $headers "https://api.github.com/repos/SagerNet/sing-box/releases?per_page=40"; break }
             catch { if ($i -eq 5) { throw }; Start-Sleep -Seconds (10 * $i) }
           }
-          $rel = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v1\.(1[0-4])\.\d+$' } | Select-Object -First 1
+          $rel = $releases | Where-Object { -not $_.prerelease -and $_.tag_name -match '^v1\.14\.\d+$' } | Select-Object -First 1
           $ver = $rel.tag_name.TrimStart('v')
           Write-Host "sing-box $ver"
           Invoke-WebRequest "https://github.com/SagerNet/sing-box/releases/download/v$ver/sing-box-$ver-windows-amd64.zip" -OutFile singbox.zip -MaximumRetryCount 5 -RetryIntervalSec 10

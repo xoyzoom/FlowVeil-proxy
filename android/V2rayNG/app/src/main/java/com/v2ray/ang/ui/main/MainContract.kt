@@ -37,6 +37,12 @@ data class MainUiState(
     val connectBestGuid: String? = null,
     /** Throughput while connected, bytes per second (null until the first sample). */
     val speed: Pair<Long, Long>? = null,
+    /** Why the last connection did not start: shown as a dialog, a long text did not fit a toast and covered the list. */
+    val startError: String? = null,
+    /** Servers picked for a check of only them (long press → "Pick for a check"); empty = no pick mode. */
+    val testingGroup: String? = null,
+    val testingGuids: Set<String> = emptySet(),
+    val picked: Set<String> = emptySet(),
 )
 
 /**
@@ -49,8 +55,10 @@ sealed interface MainAction {
     data object TestCurrentServer : MainAction
     data object TestAllServers : MainAction
     data object TestRealAllServers : MainAction
-    /** Two steps: first which servers are alive, then their real ping. */
+    /** Show each measurement as it arrives. */
     data object CheckServers : MainAction
+    /** The same check for one subscription only, named by its id (the menu of a subscription card). */
+    data class CheckGroup(val groupId: String, val onlyTcp: Boolean = false) : MainAction
     data object ConnectBest : MainAction
     data object ConnectBestHandled : MainAction
     data class ToggleFavorite(val guid: String) : MainAction
@@ -89,4 +97,10 @@ sealed interface MainAction {
     data class ImportBatchConfig(val configText: String) : MainAction
 
     data object LocateHandled : MainAction
+    data object DismissStartError : MainAction
+    /** Adds the server to the pick or takes it out. */
+    data class TogglePick(val guid: String) : MainAction
+    data object ClearPicks : MainAction
+    /** Checks the picked servers only, then leaves the pick mode. */
+    data object CheckPicked : MainAction
 }

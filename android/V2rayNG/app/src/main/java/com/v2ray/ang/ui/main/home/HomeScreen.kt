@@ -160,9 +160,8 @@ fun HomeScreen(
 
     // Buttons under the cards act on the card on screen. The selected group follows the pager only after it settles,
     // so tapping right after a swipe (or after something else moved the selection) could test another subscription.
-    val syncToShownCard = {
-        val shown = groups.getOrNull(pagerState.currentPage)?.id
-        if (shown != null && shown != mainViewModel.uiState.value.selectedGroupId) onAction(MainAction.SelectGroup(shown))
+    val checkShownCard: () -> Unit = {
+        groups.getOrNull(pagerState.currentPage)?.let { onAction(MainAction.CheckGroup(it.id)) }
     }
 
     var modeNow by remember { mutableStateOf(ModePreset.current()) }
@@ -209,6 +208,12 @@ fun HomeScreen(
     var failed by remember { mutableStateOf(false) }
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    LaunchedEffect(uiState.startError) {
+        if (uiState.startError != null) {
+            connecting = false
+            failed = true
+        }
+    }
     LaunchedEffect(isRunning) {
         if (isRunning) {
             connecting = false
@@ -240,6 +245,23 @@ fun HomeScreen(
         onDismissRemove = { showRemoveConfirm = null },
         onConfirmRemove = { guid -> showRemoveConfirm = null; onAction(MainAction.RemoveServer(guid)) },
     )
+    uiState.startError?.let { err ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { onAction(MainAction.DismissStartError) },
+            title = { Text(stringResource(R.string.start_error_title)) },
+            text = { Text(err, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { onAction(MainAction.DismissStartError); onAction(MainAction.ConnectBest) }) {
+                    Text(stringResource(R.string.start_error_pick_best))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { onAction(MainAction.DismissStartError) }) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+        )
+    }
     deleteSubId?.let { subId ->
         DeleteConfirmDialog(
             message = stringResource(R.string.confirm_delete_subscription),
@@ -249,7 +271,7 @@ fun HomeScreen(
     }
     if (pingSheet) {
         PingSheet(
-            onCheckNow = { syncToShownCard(); onAction(MainAction.CheckServers) },
+            onCheckNow = checkShownCard,
             onDismiss = { pingSheet = false },
         )
     }
@@ -263,6 +285,7 @@ fun HomeScreen(
             onRemove = { g, name ->
                 if (uiState.confirmRemove) showRemoveConfirm = ServerDeleteTarget(g, name) else onAction(MainAction.RemoveServer(g))
             },
+            onPick = { g -> onAction(MainAction.TogglePick(g)) },
         )
     }
     uiState.shareQRCodeBitmap?.let { QRCodeDialog(bitmap = it, onDismiss = { onAction(MainAction.DismissQRCodeDialog) }) }
@@ -288,7 +311,7 @@ fun HomeScreen(
                     val url = g.subscription?.url.orEmpty()
                     when (a) {
                         SubSheetAction.Update -> { closeSheet(); context.toastSuccess(R.string.home_toast_updating); onAction(MainAction.UpdateSubscriptions) }
-                        SubSheetAction.Check -> { closeSheet(); onAction(MainAction.CheckServers) }
+                        SubSheetAction.Check -> { closeSheet(); onAction(MainAction.CheckGroup(g.id)) }
                         SubSheetAction.Diagnose -> { closeSheet(); onAction(MainAction.OpenDiagnosis) }
                         SubSheetAction.Share -> sheet = Sheet.SHARE
                         SubSheetAction.Edit -> { closeSheet(); onAction(MainAction.EditSubscription(g.id)) }
@@ -298,7 +321,7 @@ fun HomeScreen(
                         SubSheetAction.CopyLink -> { Utils.setClipboard(context, url); context.toastSuccess(R.string.toast_success) }
                         SubSheetAction.AllSubscriptions -> { closeSheet(); showSubs = true }
                         SubSheetAction.SortByPing -> { closeSheet(); onAction(MainAction.SortByTestResults) }
-                        SubSheetAction.TestTcping -> { closeSheet(); onAction(MainAction.TestAllServers) }
+                        SubSheetAction.TestTcping -> { closeSheet(); onAction(MainAction.CheckGroup(g.id, onlyTcp = true)) }
                         SubSheetAction.ExportAll -> { closeSheet(); onAction(MainAction.ExportAll) }
                         SubSheetAction.RemoveDuplicate -> { closeSheet(); showDelDuplicate = true }
                         SubSheetAction.RemoveInvalid -> { closeSheet(); showDelInvalid = true }
@@ -347,11 +370,12 @@ fun HomeScreen(
     }
 
     // ----- pieces -----
-    val bestRow = if (!uiState.isTesting) rows.filter { it.testDelayMillis > 0L }.minByOrNull { it.testDelayMillis } else null
+    val checkingHere = uiState.testingGroup == uiState.selectedGroupId
+    val bestRow = if (!checkingHere) rows.filter { it.testDelayMillis > 0L }.minByOrNull { it.testDelayMillis } else null
     val testedCount = rows.count { it.testDelayMillis != 0L }
-    val headerTitle = when (val st = uiState.status) {
+    val headerTitle = when (val st = uiState.status.takeIf { checkingHere }) {
         is MainStatus.TestProgress -> stringResource(R.string.home_checking, st.progress)
-        MainStatus.Testing -> stringResource(R.string.home_checking, "$testedCount/${rows.size}")
+        MainStatus.Testing -> stringResource(R.string.home_checking, "0/${uiState.testingGuids.size}")
         else -> stringResource(R.string.home_servers_title, rows.size)
     }
     val openSub: (GroupMapItem) -> Unit = { sheetGroup = it; sheet = Sheet.SUB }
@@ -392,6 +416,9 @@ fun HomeScreen(
         }
     }
 
+    val picking = uiState.picked.isNotEmpty()
+    // Back leaves the pick mode first, like any selection.
+    androidx.activity.compose.BackHandler(enabled = picking) { onAction(MainAction.ClearPicks) }
     val serverItems: LazyListScope.() -> Unit = {
         if (groups.isNotEmpty()) {
             item(key = "servers-header") {
@@ -399,7 +426,7 @@ fun HomeScreen(
                     title = headerTitle,
                     searchOn = showSearch,
                     refreshing = isLoading,
-                    testing = uiState.isTesting,
+                    testing = checkingHere,
                     onSearch = {
                         showSearch = !showSearch
                         if (!showSearch && query.isNotEmpty()) {
@@ -408,7 +435,7 @@ fun HomeScreen(
                         }
                     },
                     onRefresh = { context.toastSuccess(R.string.home_toast_updating); onAction(MainAction.UpdateSubscriptions) },
-                    onPing = { if (uiState.isTesting) onAction(MainAction.CancelTesting) else { syncToShownCard(); onAction(MainAction.CheckServers) } },
+                    onPing = { if (checkingHere) onAction(MainAction.CancelTesting) else if (picking) onAction(MainAction.CheckPicked) else checkShownCard() },
                     pingLabel = pingSummary(),
                     onPingSettings = { pingSheet = true },
                 )
@@ -416,7 +443,7 @@ fun HomeScreen(
             if (showSearch) {
                 item(key = "search") { SearchField(query) { query = it; onAction(MainAction.Search(it)) } }
             }
-            if (rows.size > 1 && uiState.showBestButton && query.isEmpty()) {
+            if (!picking && rows.size > 1 && uiState.showBestButton && query.isEmpty()) {
                 item(key = "auto") {
                     AutoBestRow(
                         bestName = bestRow?.let { splitFlag(it.remarks).let { (f, n) -> if (f != null && f != n) "$f $n" else n } },
@@ -439,13 +466,13 @@ fun HomeScreen(
             val row: @Composable (ServerRowUiModel) -> Unit = { row ->
                 ServerRowV4(
                     row = row,
-                    selected = row.guid == uiState.selectedGuid,
+                    selected = if (picking) row.guid in uiState.picked else row.guid == uiState.selectedGuid,
                     best = bestRow?.guid == row.guid && testedCount > 1,
                     alive = uiState.availability[row.guid],
                     availabilityOnly = uiState.availabilityOnly,
-                    testing = uiState.isTesting,
-                    onClick = { onAction(MainAction.SelectServer(row.guid)) },
-                    onLongClick = { shareTarget = row.guid to row.profile },
+                    testing = checkingHere && row.guid in uiState.testingGuids,
+                    onClick = { onAction(if (picking) MainAction.TogglePick(row.guid) else MainAction.SelectServer(row.guid)) },
+                    onLongClick = { if (picking) onAction(MainAction.TogglePick(row.guid)) else shareTarget = row.guid to row.profile },
                 )
             }
             if (byCountry) {
@@ -601,6 +628,11 @@ fun HomeScreen(
                     onAdd = { sheet = Sheet.ADD },
                     onSettings = { showSettings = true },
                     maxWidth = if (twoPane) Dp.Unspecified else 720.dp,
+                )
+                if (picking) PickBar(
+                    count = uiState.picked.size,
+                    onCheck = { onAction(MainAction.CheckPicked) },
+                    onCancel = { onAction(MainAction.ClearPicks) },
                 )
                 if (twoPane) {
                     Row(Modifier.fillMaxSize()) {

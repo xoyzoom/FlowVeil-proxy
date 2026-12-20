@@ -8,9 +8,10 @@ import org.junit.Test
 
 class PingChoiceTest {
     @Test
-    fun unknownOrMissingMethodIsTheRealRequest() {
-        assertEquals(PingChoice.Method.PROXY, PingChoice.method(null))
-        assertEquals(PingChoice.Method.PROXY, PingChoice.method("head"))
+    fun unknownOrMissingMethodUsesFastModeAndExplicitPreferencesWin() {
+        assertEquals(PingChoice.Method.TCP, PingChoice.method(null))
+        assertEquals(PingChoice.Method.PROXY, PingChoice.method("proxy"))
+        assertEquals(PingChoice.Method.TCP, PingChoice.method("head"))
         assertEquals(PingChoice.Method.TCP, PingChoice.method("tcp"))
         assertEquals(PingChoice.Method.ICMP, PingChoice.method("icmp"))
     }
@@ -68,12 +69,12 @@ class PingChoiceTest {
     }
 
     @Test
-    fun aQuickWayThatFailsEverywhereIsRetriedThroughTheServers() {
-        assertTrue(PingChoice.allFailed(listOf(-1L, -1L, 0L)))
-        assertFalse(PingChoice.allFailed(listOf(-1L, 35L, -1L)))
-        // Two servers say too little to blame the way.
-        assertFalse(PingChoice.allFailed(listOf(-1L, -1L)))
-        assertFalse(PingChoice.allFailed(emptyList()))
+    fun selectedTargetsNeverExpand() {
+        val group = listOf("a", "b", "c")
+        assertEquals(listOf("a", "c"), PingChoice.targets(group, listOf("a", "a", "other", "c")))
+        assertEquals(emptyList<String>(), PingChoice.targets(group, emptyList()))
+        assertEquals(emptyList<String>(), PingChoice.targets(emptyList(), null))
+        assertEquals(group, PingChoice.targets(group, null))
     }
 
     @Test
@@ -81,5 +82,14 @@ class PingChoiceTest {
         assertEquals(80L, PingChoice.bestOfTwo(120L, 80L))
         assertEquals(120L, PingChoice.bestOfTwo(120L, -1L))
         assertEquals(-1L, PingChoice.bestOfTwo(-1L, 0L))
+    }
+
+    @Test
+    fun hy2PortRangesAreLosslessOrUseOriginalEngine() {
+        assertEquals(listOf("443:443", "8000:9000"), Hy2Ports.ranges("443,8000-9000"))
+        assertEquals(emptyList<String>(), Hy2Ports.ranges(null))
+        assertNull(Hy2Ports.ranges("0"))
+        assertNull(Hy2Ports.ranges("9000:8000"))
+        assertNull(Hy2Ports.ranges("8000-70000"))
     }
 }

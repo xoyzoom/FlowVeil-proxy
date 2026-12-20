@@ -71,6 +71,7 @@ internal enum class ServerMenuAction(
     val supportsComplexProfiles: Boolean,
 ) {
     Favorite(R.string.action_favorite_add, isShareAction = false, supportsComplexProfiles = true),
+    PickForCheck(R.string.action_pick_for_check, isShareAction = false, supportsComplexProfiles = true),
     ShareQRCode(R.string.share_method_qrcode, isShareAction = true, supportsComplexProfiles = false),
     ShareClipboard(R.string.share_method_clipboard, isShareAction = true, supportsComplexProfiles = false),
     ShareFullContent(R.string.share_method_full_content, isShareAction = true, supportsComplexProfiles = true),
@@ -81,10 +82,13 @@ internal enum class ServerMenuAction(
 internal fun serverMenuActions(
     isComplexProfile: Boolean,
     includeManagementActions: Boolean,
+    canPick: Boolean = false,
+    developer: Boolean = DevMode.isOn(),
 ): List<ServerMenuAction> = ServerMenuAction.entries.filter { action ->
+    if (action == ServerMenuAction.PickForCheck) return@filter canPick && includeManagementActions
     (includeManagementActions || action.isShareAction) && (!isComplexProfile || action.supportsComplexProfiles) &&
         // Everyday users: star or delete; sharing and editing are developer tools.
-        (DevMode.isOn() || action == ServerMenuAction.Favorite || action == ServerMenuAction.Delete)
+        (developer || action == ServerMenuAction.Favorite || action == ServerMenuAction.Delete)
 }
 
 @Composable
@@ -109,10 +113,12 @@ fun ShareMethodDialog(
     onDismiss: () -> Unit,
     onAction: (MainAction) -> Unit,
     onRemove: (String, String) -> Unit,
+    onPick: ((String) -> Unit)? = null,
 ) {
     val menuActions = serverMenuActions(
         isComplexProfile = profile.configType.isComplexType(),
         includeManagementActions = more,
+        canPick = onPick != null,
     )
     SelectListDialog(
         options = menuActions,
@@ -127,6 +133,7 @@ fun ShareMethodDialog(
             onDismiss()
             when (action) {
                 ServerMenuAction.Favorite -> onAction(MainAction.ToggleFavorite(guid))
+                ServerMenuAction.PickForCheck -> onPick?.invoke(guid)
                 ServerMenuAction.ShareQRCode -> onAction(MainAction.ShareQRCode(guid))
                 ServerMenuAction.ShareClipboard -> onAction(MainAction.ShareClipboard(guid))
                 ServerMenuAction.ShareFullContent -> onAction(MainAction.ShareFullContent(guid))

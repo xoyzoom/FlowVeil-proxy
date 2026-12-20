@@ -99,6 +99,8 @@ internal fun HomeSettings(
     fun flag(key: String, default: Boolean) = MmkvManager.decodeSettingsBool(key, default)
     var ads by remember { mutableStateOf(ExtraRules.adBlock()) }
     var tg by remember { mutableStateOf(ExtraRules.telegramProxy()) }
+    var liveTimer by remember { mutableStateOf(flag(AppConfig.PREF_LIVE_TIMER, false)) }
+    var singHy2 by remember { mutableStateOf(flag(AppConfig.PREF_SING_HY2, true)) }
     var fast by remember { mutableStateOf(flag(AppConfig.PREF_FAST_MODE, false)) }
     var bootStart by remember { mutableStateOf(flag(AppConfig.PREF_IS_BOOTED, false)) }
     var speedOn by remember { mutableStateOf(flag(AppConfig.PREF_SPEED_ENABLED, false)) }
@@ -249,6 +251,11 @@ internal fun HomeSettings(
                     }
                     else if (target == "connection") {
                     Group(stringResource(R.string.hs_group_connection)) {
+                    SwitchRow2(R.drawable.ic_settings_24dp, stringResource(R.string.hy2_engine, if (singHy2) "sing-box" else "Xray"), stringResource(R.string.hy2_engine_hint), singHy2) {
+                        singHy2 = it
+                        save(AppConfig.PREF_SING_HY2, it)
+                        onRulesChanged()
+                    }
                     SwitchRow2(R.drawable.ic_flash_on_24dp, stringResource(R.string.title_pref_show_best_button), null, bestButton) {
                         bestButton = it; save(AppConfig.PREF_SHOW_BEST_BUTTON, it)
                     }
@@ -266,6 +273,12 @@ internal fun HomeSettings(
                     }
                     SwitchRow2(R.drawable.ic_subscriptions_24dp, stringResource(R.string.title_pref_failover_across_subs), stringResource(R.string.summary_pref_failover_across_subs), failoverSubs, info = { infoRes = R.string.title_pref_failover_across_subs to R.string.info_failover_subs }) {
                         failoverSubs = it; save(AppConfig.PREF_FAILOVER_ACROSS_SUBS, it)
+                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 36) {
+                        SwitchRow2(R.drawable.ic_speed_24dp, stringResource(R.string.live_timer), stringResource(R.string.live_timer_hint), liveTimer) {
+                            liveTimer = it
+                            save(AppConfig.PREF_LIVE_TIMER, it)
+                        }
                     }
                     SwitchRow2(R.drawable.ic_speed_24dp, stringResource(R.string.title_pref_speed_enabled), null, speedOn) {
                         speedOn = it; save(AppConfig.PREF_SPEED_ENABLED, it); onRulesChanged()

@@ -13,6 +13,16 @@ class ImportSourceTest {
     }
 
     @Test
+    fun wrapperDoesNotDecodeProviderTokensTwice() {
+        val url = "https://sub.example/a%2Fb?token=p%26q+z&url=https://other.example"
+        for (prefix in listOf("happ://add/", "hiddify://import/", "streisand://import/")) {
+            assertEquals(Result.Text(url), ImportSource.normalize(prefix + url))
+        }
+        assertEquals(Result.Text(url), ImportSource.normalize("clash://install-config?url=" +
+            java.net.URLEncoder.encode(url, "UTF-8")))
+    }
+
+    @Test
     fun happCryptNotOpened() {
         assertEquals(Result.HappEncrypted, ImportSource.normalize("happ://crypt/AAAA"))
         assertEquals(Result.HappEncrypted, ImportSource.normalize("HAPP://crypt3/xyz"))

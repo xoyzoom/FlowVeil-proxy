@@ -151,6 +151,8 @@ object AppConfig {
     const val PREF_AUTOMATION_ENABLED = "pref_automation_enabled"
     const val PREF_CLIPBOARD_OFFER = "pref_clipboard_offer"
     /** "Быстрый режим" (see net/FastMode.kt). Off by default. */
+    const val PREF_LIVE_TIMER = "pref_live_timer"
+    const val PREF_SING_HY2 = "pref_sing_hy2"
     const val PREF_FAST_MODE = "pref_fast_mode"
     /** Server list: group by country (flag, count, collapsible). Off by default. */
     const val PREF_GROUP_COUNTRY = "pref_group_country"

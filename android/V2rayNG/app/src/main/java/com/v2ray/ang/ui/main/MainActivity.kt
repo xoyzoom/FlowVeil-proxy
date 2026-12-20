@@ -175,9 +175,17 @@ class MainActivity : HelperBaseComponentActivity() {
             AlertDialog(
                 onDismissRequest = { sharedText = null },
                 title = { Text(stringResource(R.string.share_title)) },
-                text = { Text(text.take(120)) },
+                text = {
+                    val link = (ImportSource.normalize(text) as? ImportSource.Result.Text)?.text
+                    val preview = ImportPreview.of(link)
+                    Text(when (preview.kind) {
+                        ImportPreview.Kind.SUBSCRIPTION -> preview.hostAscii.ifBlank { preview.host }
+                        ImportPreview.Kind.SERVERS -> stringResource(R.string.import_confirm_servers, preview.servers)
+                        ImportPreview.Kind.REJECTED -> stringResource(R.string.import_rejected_title)
+                    })
+                },
                 confirmButton = {
-                    TextButton(onClick = { sharedText = null; mainViewModel.onAction(MainAction.ImportBatchConfig(text)) }) { Text(stringResource(R.string.share_add_here)) }
+                    TextButton(onClick = { sharedText = null; offerImport(text) }) { Text(stringResource(R.string.share_add_here)) }
                 },
                 dismissButton = {
                     if (PairProtocol.isAllowedLink(text.trim())) {
@@ -190,7 +198,7 @@ class MainActivity : HelperBaseComponentActivity() {
             MigrationDialog(
                 onClipboard = { importClipboard() },
                 onBackup = { importV2rayNgBackup() },
-                onLink = { link -> mainViewModel.onAction(MainAction.ImportBatchConfig(link)) },
+                onLink = { link -> showMigration = false; offerImport(link) },
                 onSendToPc = { showMigration = false; scanForPc() },
                 onSendManual = { showMigration = false; pairManual = true },
                 onDismiss = { showMigration = false },

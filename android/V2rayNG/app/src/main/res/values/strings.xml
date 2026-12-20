@@ -727,7 +727,7 @@
     <string name="server_lab_tuic_congestion">Congestion control</string>
     <string name="server_lab_tuic_udp_relay">UDP relay mode</string>
     <string name="tuic_engine_missing">TUIC needs the sing-box engine, which this build does not include for your device. Use a VLESS, Hysteria 2 or other server, or install the full FlowVeil build.</string>
-    <string name="tuic_engine_failed">The TUIC engine could not start. Check the server address, UUID and password.</string>
+    <string name="tuic_engine_failed">Could not start sing-box. Check the server settings.</string>
     <string name="title_whitelist_bypass">Auto bypass of mobile whitelists</string>
     <string name="summary_whitelist_bypass">Mobile data only: if access is restricted and the server stops working, FlowVeil finds one that works and switches</string>
     <string name="title_whitelist_bypass_mode">Bypass servers</string>
@@ -1292,7 +1292,7 @@ Allow FlowVeil to run without battery restrictions (and “Autostart” on Xiaom
     <string name="core_err_plain_vless">This server has no encryption (VLESS without TLS or REALITY). The Xray core refuses to start it for your safety: the password and the traffic would go in plain text. Pick another server or ask your provider for servers with TLS or REALITY.</string>
     <string name="core_err_plain_trojan">This server has no encryption (Trojan without TLS). The Xray core refuses to start it for your safety. Pick another server or ask your provider for servers with TLS.</string>
     <string name="migrate_easy_title">The easiest way (nothing to type)</string>
-    <string name="migrate_easy_steps">1. Open the app where your subscription works now (Happ, INCY, v2rayNG, Hiddify…).\n2. Find "Share" or "Copy link" next to your subscription and tap it.\n3. Open FlowVeil. It shows "Add subscription?" by itself: tap "Add".\n4. Done: the servers appear on the main screen. Tap the big connect button.\n\nNo window? Tap the button below.</string>
+    <string name="migrate_easy_steps">1. Open the subscription menu in your old app.\n2. Copy the subscription link, usually starting with https://.\n3. Return to FlowVeil and tap the button below. Check the provider address and confirm.\n4. Pick a server, tap Connect and accept the Android prompt.\n\nTo compare servers, hold one, tap Pick for a check, select the rest and tap Check.</string>
     <string name="migrate_easy_nolink">No such button in the old app? The plain link is with whoever sold you the subscription: in their bot or personal account, it starts with https://. Buttons like "Add to Happ" on a provider page can also offer FlowVeil.</string>
     <string name="ping_title">Ping</string>
     <string name="ping_how">How to check</string>
@@ -1320,4 +1320,17 @@ Allow FlowVeil to run without battery restrictions (and “Autostart” on Xiaom
     <string name="ping_mode_double">Best of two</string>
     <string name="ping_mode_default_hint">One request through the server.</string>
     <string name="ping_mode_double_hint">Two requests, the faster one counts: the second skips the address lookup, so the number is closer to real speed.</string>
+    <string name="start_error_title">Could not connect</string>
+    <string name="start_error_pick_best">Find best server</string>
+    <string name="action_pick_for_check">Pick for a check</string>
+    <string name="pick_check">Check</string>
+    <plurals name="pick_count">
+        <item quantity="one">%d server picked</item>
+        <item quantity="other">%d servers picked</item>
+    </plurals>
+    <string name="hy2_engine">Hysteria 2 engine · %1$s</string>
+    <string name="hy2_engine_hint">On uses sing-box, off uses Xray. Advanced profiles and chains keep Xray. TUIC always uses sing-box.</string>
+    <string name="live_timer">Status bar timer</string>
+    <string name="live_timer_hint">From the next connection. Availability and appearance depend on your device.</string>
+    <string name="ping_no_reply">No response</string>
 </resources>

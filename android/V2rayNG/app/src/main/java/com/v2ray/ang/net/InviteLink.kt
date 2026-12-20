@@ -61,6 +61,7 @@ object InviteLink {
 
     private fun decodeLink(value: String): String {
         val v = value.trim()
+        if (v.startsWith("https://", true) || v.startsWith("http://", true)) return v
         return if (v.contains("%3A", ignoreCase = true) || v.contains("%2F", ignoreCase = true)) decode(v) else v
     }
 

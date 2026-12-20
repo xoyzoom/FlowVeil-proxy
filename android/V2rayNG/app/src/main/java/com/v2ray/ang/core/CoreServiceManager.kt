@@ -151,7 +151,6 @@ object CoreServiceManager {
         // Sing-box helpers of the previous server end here; the config below starts the ones it needs.
         SingboxBridge.stopAll()
         val result = CoreConfigManager.getV2rayConfig(service, guid)
-        LogUtil.d(AppConfig.TAG, result.content)
         if (!result.status) {
             error(result.errorMessage.ifBlank { "Failed to get V2Ray config" })
         }
@@ -407,6 +406,12 @@ object CoreServiceManager {
             }
 
             ensureActive()
+            if (requestId == NotificationManager.NOTIFICATION_PING) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (isRunning()) NotificationManager.showLatency(time)
+                }
+                return@launch
+            }
             val endpoint = if (time >= 0) SpeedtestManager.getRemoteIPInfo() else null
             val result = ConnectionTestResult(
                 delayMillis = time,

@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -164,10 +165,37 @@ internal fun ServersHeader(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RoundAction(R.drawable.ic_search_24dp, stringResource(R.string.home_search), onSearch, active = searchOn)
-            RoundAction(R.drawable.ic_refresh_24dp, stringResource(R.string.home_refresh), onRefresh, spinning = refreshing)
+            // While a check runs the title carries its progress ("Проверяю · 12/50"): search and refresh step
+            // aside so it is not cut to "Проверяю · 5…" on a narrow phone.
+            if (!testing) {
+                RoundAction(R.drawable.ic_search_24dp, stringResource(R.string.home_search), onSearch, active = searchOn)
+                RoundAction(R.drawable.ic_refresh_24dp, stringResource(R.string.home_refresh), onRefresh, spinning = refreshing)
+            }
             RoundAction(R.drawable.ic_flash_on_24dp, stringResource(R.string.home_ping_all), onPing, pulsing = testing)
         }
+    }
+}
+
+/** Shown while servers are picked: how many, check them, or leave the pick mode. */
+@Composable
+internal fun PickBar(count: Int, onCheck: () -> Unit, onCancel: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(homeSurface())
+            .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+    ) {
+        Text(
+            pluralStringResource(R.plurals.pick_count, count, count),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }
+        androidx.compose.material3.Button(onClick = onCheck) { Text(stringResource(R.string.pick_check)) }
     }
 }
 

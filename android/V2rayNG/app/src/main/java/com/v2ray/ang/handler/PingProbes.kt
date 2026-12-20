@@ -16,10 +16,19 @@ import javax.net.ssl.SSLSocketFactory
  * Each returns the time in ms, or -1 when there was no answer within [timeoutMs]. Nothing is sent but the handshake.
  */
 object PingProbes {
+    private val dnsPool = java.util.concurrent.Executors.newFixedThreadPool(12) { task ->
+        Thread(task, "ping-dns").apply { isDaemon = true }
+    }
+
     private fun resolve(host: String, timeoutMs: Long): List<InetAddress> {
         val task = FutureTask { InetAddress.getAllByName(host).toList() }
-        Thread(task, "ping-dns").apply { isDaemon = true; start() }
-        return runCatching { task.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
+        dnsPool.execute(task)
+        return try {
+            task.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            task.cancel(true)
+            emptyList<InetAddress>()
+        }
             .sortedBy { it.address.size != 4 } // IPv4 first
     }
 

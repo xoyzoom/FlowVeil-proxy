@@ -32,6 +32,7 @@ object NotificationManager {
     private const val NOTIFICATION_PENDING_INTENT_CONTENT = 0
     private const val NOTIFICATION_PENDING_INTENT_STOP_V2RAY = 1
     private const val NOTIFICATION_PENDING_INTENT_RESTART_V2RAY = 2
+    const val NOTIFICATION_PING = "notification_ping"
     private const val QUERY_INTERVAL_MS = 3000L
 
     private var lastQueryTime = 0L
@@ -82,6 +83,13 @@ object NotificationManager {
         restartV2RayIntent.putExtra("key", AppConfig.MSG_STATE_RESTART)
         val restartV2RayPendingIntent = PendingIntent.getBroadcast(service, NOTIFICATION_PENDING_INTENT_RESTART_V2RAY, restartV2RayIntent, flags)
 
+        val pingIntent = Intent(AppConfig.BROADCAST_ACTION_SERVICE)
+            .setPackage(AppConfig.ANG_PACKAGE)
+            .putExtra("key", AppConfig.MSG_MEASURE_DELAY)
+            .putExtra("content", NOTIFICATION_PING)
+        val pingPending = PendingIntent.getBroadcast(service, 3, pingIntent, flags)
+        val connected = currentConfig != null
+        val since = MmkvManager.decodeSettingsLong(AppConfig.CACHE_CONNECTED_SINCE, 0L)
         val channelId =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 createNotificationChannel()
@@ -97,7 +105,11 @@ object NotificationManager {
             .setContentTitle(currentConfig?.remarks ?: service.getString(R.string.app_name))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
-            .setShowWhen(false)
+            .setShowWhen(connected)
+            .setWhen(since.takeIf { it > 0L } ?: System.currentTimeMillis())
+            .setUsesChronometer(connected)
+            .setRequestPromotedOngoing(connected && Build.VERSION.SDK_INT >= 36 &&
+                MmkvManager.decodeSettingsBool(AppConfig.PREF_LIVE_TIMER, false))
             .setOnlyAlertOnce(true)
             .setContentIntent(contentPendingIntent)
             .addAction(
@@ -111,9 +123,19 @@ object NotificationManager {
                 restartV2RayPendingIntent
             )
 
-        //mBuilder?.setDefaults(NotificationCompat.FLAG_ONLY_ALERT_ONCE)
+        if (connected) {
+            mBuilder?.addAction(R.drawable.ic_flash_on_24dp, service.getString(R.string.ping_title), pingPending)
+        }
 
         service.startForeground(NOTIFICATION_ID, mBuilder?.build())
+    }
+
+    fun showLatency(ms: Long) {
+        val service = getService() ?: return
+        val builder = mBuilder ?: return
+        builder.setSubText(if (ms > 0) service.getString(R.string.server_test_delay_value, ms)
+            else service.getString(R.string.ping_no_reply))
+        getNotificationManager()?.notify(NOTIFICATION_ID, builder.build())
     }
 
     /**
