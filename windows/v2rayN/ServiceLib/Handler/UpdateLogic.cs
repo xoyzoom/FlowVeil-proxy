@@ -30,7 +30,7 @@ public static class UpdateLogic
     }
 
     /// <summary>The newest published release that has one of <paramref name="wantedAssets"/>, if it is newer than the running build.</summary>
-    public static UpdateCandidate? Pick(IEnumerable<ReleaseInfo> releases, int currentBuild, IReadOnlyList<string> wantedAssets, string repoUrl = "https://github.com/xoyzoom-lgtm/FlowVeil-proxy")
+    public static UpdateCandidate? Pick(IEnumerable<ReleaseInfo> releases, int currentBuild, IReadOnlyList<string> wantedAssets, string repoUrl = "https://github.com/xoyzoom/FlowVeil-proxy")
     {
         UpdateCandidate? best = null;
         foreach (var release in releases)

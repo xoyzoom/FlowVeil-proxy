@@ -326,7 +326,7 @@ class MainViewModel(
             MainAction.TestAllServers -> testAllRealPing(true)
             MainAction.TestRealAllServers -> testAllRealPing()
             MainAction.CheckServers -> testAllRealPing()
-            is MainAction.CheckGroup -> testAllRealPing(onlyTcp = action.onlyTcp, groupId = action.groupId)
+            is MainAction.CheckGroup -> if (action.groupId.isNotEmpty()) testAllRealPing(onlyTcp = action.onlyTcp, groupId = action.groupId)
             MainAction.ConnectBest -> connectBest()
             MainAction.DismissStartError -> _uiState.update { it.copy(startError = null) }
             is MainAction.TogglePick -> _uiState.update { it.copy(picked = PickSet.toggle(it.picked, action.guid)) }
@@ -334,7 +334,7 @@ class MainViewModel(
             MainAction.CheckPicked -> {
                 val picked = uiState.value.picked.toList()
                 _uiState.update { it.copy(picked = emptySet()) }
-                if (picked.isNotEmpty()) testAllRealPing(only = picked)
+                if (picked.isNotEmpty() && uiState.value.selectedGroupId.isNotEmpty()) testAllRealPing(only = picked)
             }
             MainAction.SpeedTest -> runSpeedTest()
             is MainAction.ToggleFavorite -> {
@@ -544,6 +544,7 @@ class MainViewModel(
                     it.copy(
                         groups = groups,
                         selectedGroupId = selectedGroup,
+                        picked = if (it.selectedGroupId == selectedGroup) it.picked else emptySet(),
                         selectedGuid = dataSource.getSelectServer(),
                     )
                 }
@@ -1160,7 +1161,7 @@ class MainViewModel(
             }
             val target = LocateTarget(groupId, selected)
             _uiState.update {
-                it.copy(selectedGroupId = groupId, locateTarget = target)
+                it.copy(selectedGroupId = groupId, locateTarget = target, picked = emptySet())
             }
         }
     }
@@ -1214,6 +1215,6 @@ class MainViewModel(
     }
 
     private companion object {
-        const val TEST_RESULT_FLUSH_INTERVAL_MS = 500L
+        const val TEST_RESULT_FLUSH_INTERVAL_MS = 100L
     }
 }

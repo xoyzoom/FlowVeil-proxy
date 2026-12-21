@@ -271,7 +271,7 @@ fun HomeScreen(
     }
     if (pingSheet) {
         PingSheet(
-            onCheckNow = checkShownCard,
+            onCheckNow = { if (uiState.picked.isEmpty()) checkShownCard() else onAction(MainAction.CheckPicked) },
             onDismiss = { pingSheet = false },
         )
     }

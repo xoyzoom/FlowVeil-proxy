@@ -1333,4 +1333,6 @@ Allow FlowVeil to run without battery restrictions (and “Autostart” on Xiaom
     <string name="live_timer">Status bar timer</string>
     <string name="live_timer_hint">From the next connection. Availability and appearance depend on your device.</string>
     <string name="ping_no_reply">No response</string>
+    <string name="ping_fast">Fast (TCP and Hysteria 2)</string>
+    <string name="ping_fast_short">fast</string>
 </resources>

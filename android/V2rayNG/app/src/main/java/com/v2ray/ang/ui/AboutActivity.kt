@@ -103,7 +103,7 @@ fun AboutScreen(
             SettingsMenuItem(
                 icon = painterResource(R.drawable.ic_source_code_24dp),
                 title = stringResource(R.string.title_source_code),
-                subtitle = "github.com/xoyzoom-lgtm/FlowVeil-proxy",
+                subtitle = "github.com/xoyzoom/FlowVeil-proxy",
                 onClick = { Utils.openUri(context, AppConfig.APP_URL) }
             )
             SettingsMenuItem(

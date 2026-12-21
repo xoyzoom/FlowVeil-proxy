@@ -124,7 +124,7 @@ class CoreTestService : Service() {
                 requireReal = message.requireReal,
                 onEvent = { event ->
                     if (activeWorkers.containsKey(worker)) {
-                        handleWorkerEvent(event, message, requestId) { activeWorkers.remove(worker) }
+                        handleWorkerEvent(event, message, requestId, worker.fullProbe) { activeWorkers.remove(worker) }
                     }
                 }
             )
@@ -137,7 +137,7 @@ class CoreTestService : Service() {
         }
     }
 
-    private fun handleWorkerEvent(event: RealPingEvent, message: TestServiceMessage, requestId: String, onWorkerDone: () -> Unit) {
+    private fun handleWorkerEvent(event: RealPingEvent, message: TestServiceMessage, requestId: String, fullProbe: Boolean, onWorkerDone: () -> Unit) {
         when (event) {
             is RealPingEvent.Progress -> {
                 NotificationHelper.updateNotification(
@@ -162,7 +162,7 @@ class CoreTestService : Service() {
             is RealPingEvent.Finish -> {
                 if (message.fullGroup && message.subscriptionId.isNotEmpty() &&
                     MmkvManager.decodeServerList(message.subscriptionId).toSet() == message.serverGuids.toSet()) {
-                    if (!message.onlyTcp && com.v2ray.ang.handler.PingPrefs.method() == com.v2ray.ang.net.PingChoice.Method.PROXY &&
+                    if (fullProbe &&
                         MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_REMOVE_INVALID_AFTER_TEST, false)) {
                         AngConfigManager.removeInvalidServer(message.subscriptionId)
                     }

@@ -82,7 +82,7 @@ public partial class HuppUpdateView : UserControl
         }
         if (_info.Portable)
         {
-            ProcUtils.ProcessStart(_info.ReleaseUrl ?? "https://github.com/xoyzoom-lgtm/FlowVeil-proxy/releases");
+            ProcUtils.ProcessStart(_info.ReleaseUrl ?? "https://github.com/xoyzoom/FlowVeil-proxy/releases");
             return;
         }
         btnInstall.IsEnabled = false;

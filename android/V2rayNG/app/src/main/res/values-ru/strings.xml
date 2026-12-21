@@ -1333,4 +1333,6 @@
     <string name="live_timer">Таймер в строке состояния</string>
     <string name="live_timer_hint">При следующем подключении. Вид и доступность зависят от телефона.</string>
     <string name="ping_no_reply">Нет ответа</string>
+    <string name="ping_fast">Быстрый (TCP и Hysteria 2)</string>
+    <string name="ping_fast_short">быстрый</string>
 </resources>

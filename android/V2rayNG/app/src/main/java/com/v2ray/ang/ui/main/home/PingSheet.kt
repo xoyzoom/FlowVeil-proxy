@@ -47,7 +47,7 @@ fun pingSummary(): String {
     val m = when (PingPrefs.method()) {
         PingChoice.Method.PROXY -> stringResource(R.string.ping_method_proxy_short)
         PingChoice.Method.SMART -> stringResource(R.string.ping_method_smart_short)
-        PingChoice.Method.TCP -> "TCP"
+        PingChoice.Method.TCP -> stringResource(R.string.ping_fast_short)
         PingChoice.Method.TLS -> "TLS"
         PingChoice.Method.ICMP -> "ICMP"
     }
@@ -86,14 +86,15 @@ fun PingSheet(onCheckNow: (() -> Unit)?, onDismiss: () -> Unit) {
             Text(stringResource(R.string.ping_title), fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
 
             Section(stringResource(R.string.ping_how))
+            MethodCard(stringResource(R.string.ping_fast), stringResource(R.string.ping_method_tcp_hint), method == PingChoice.Method.TCP) {
+                method = PingChoice.Method.TCP
+                PingPrefs.setMethod(method)
+            }
             MethodCard(stringResource(R.string.ping_method_proxy), stringResource(R.string.ping_method_proxy_hint), method == PingChoice.Method.PROXY) {
                 method = PingChoice.Method.PROXY; PingPrefs.setMethod(method)
             }
             MethodCard(stringResource(R.string.ping_method_smart), stringResource(R.string.ping_method_smart_hint), method == PingChoice.Method.SMART) {
                 method = PingChoice.Method.SMART; PingPrefs.setMethod(method)
-            }
-            MethodCard("TCP", stringResource(R.string.ping_method_tcp_hint), method == PingChoice.Method.TCP) {
-                method = PingChoice.Method.TCP; PingPrefs.setMethod(method)
             }
             MethodCard("TLS", stringResource(R.string.ping_method_tls_hint), method == PingChoice.Method.TLS) {
                 method = PingChoice.Method.TLS; PingPrefs.setMethod(method)

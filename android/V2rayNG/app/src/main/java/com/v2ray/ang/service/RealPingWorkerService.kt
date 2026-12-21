@@ -23,7 +23,7 @@ import org.json.JSONArray
 internal object RealPingExecutionLimiter {
     private val customConfigMutex = Mutex()
 
-    /** Every TUIC test starts its own sing-box process: a few at a time keep the phone responsive. */
+    /** Isolated TUIC / Hy2 probes can each start their own child process. */
     private const val MAX_PARALLEL_TUIC = 3
     private val tuicPermits = Semaphore(MAX_PARALLEL_TUIC)
 
@@ -57,6 +57,7 @@ class RealPingWorkerService(
     private val timeoutSeconds = PingPrefs.timeoutSeconds()
     private val double = !PingChoice.isQuick(method) && PingPrefs.bestOfTwo()
     private val target = PingPrefs.url()
+    val fullProbe = method == PingChoice.Method.PROXY
     private val job = Job()
     private val scope = CoroutineScope(job + Dispatchers.IO)
     private val permits = Semaphore(24)
@@ -71,11 +72,16 @@ class RealPingWorkerService(
                 for (chunk in guids.chunked(96)) {
                     ensureActive()
                     val profiles = chunk.associateWith { MmkvManager.decodeServerConfig(it) }
+                    val chained = profiles.values.filterNotNull().map { it.subscriptionId }
+                        .filter { it.isNotBlank() }.distinct().filter { subId ->
+                            val sub = MmkvManager.decodeSubscription(subId)
+                            !sub?.prevProfile.isNullOrBlank() || !sub?.nextProfile.isNullOrBlank()
+                        }.toSet()
                     val batch = JSONArray()
                     val indices = mutableMapOf<String, Int>()
                     if (target.startsWith("https://") && timeoutSeconds <= 32) {
                         for ((id, p) in profiles) {
-                            if (p == null || !SingboxBridge.useForHy2(p) || ServerUsable.isPlaceholder(id)) continue
+                            if (p == null || p.subscriptionId in chained || !SingboxBridge.useForHy2(p) || ServerUsable.isPlaceholder(id)) continue
                             val index = batch.length()
                             batch.put(SingboxBridge.outbound(p, "s$index"))
                             indices[id] = index
@@ -89,6 +95,7 @@ class RealPingWorkerService(
                                 val value = try {
                                     when {
                                         p == null || ServerUsable.isPlaceholder(id) -> -1L
+                                        p.subscriptionId in chained -> proxy(id)
                                         controller != null && index != null -> batchPing(controller, index, id)
                                         else -> measure(id, p, method)
                                     }
@@ -125,9 +132,17 @@ class RealPingWorkerService(
     private suspend fun batchPing(controller: SingBatch, index: Int, id: String): Long {
         return try {
             permits.withPermit {
+                val started = android.os.SystemClock.elapsedRealtime()
                 val first = controller.measure(index, target, timeoutSeconds * 1000)
                 currentCoroutineContext().ensureActive()
-                if (double) PingChoice.bestOfTwo(first, controller.measure(index, target, timeoutSeconds * 1000)) else first
+                val remaining = timeoutSeconds * 1000 - (android.os.SystemClock.elapsedRealtime() - started).toInt()
+                val fallback = SettingsManager.getDelayTestUrl(second = true)
+                when {
+                    first <= 0 && remaining >= 500 && target != fallback ->
+                        controller.measure(index, fallback, remaining)
+                    double && first > 0 -> PingChoice.bestOfTwo(first, controller.measure(index, target, timeoutSeconds * 1000))
+                    else -> first
+                }
             }
         } catch (e: CancellationException) {
             throw e
